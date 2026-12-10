@@ -1,0 +1,49 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build sculta.exe (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+          shared-key: "sculta-windows-release"
+      - name: Build release binaries
+        run: cargo build --locked --release -p sculta-cli -p sculta-mcp
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          "flange = box(4,2,0.4) | cut(cyl(0.5,1))" | Set-Content -Encoding utf8 smoke.sculta
+          .\target\release\sculta.exe eval --strict --out smoke.glb --render smoke.png smoke.sculta
+          .\target\release\sculta.exe spec | Select-Object -First 3
+          Get-Item .\target\release\sculta.exe, .\target\release\sculta-mcp.exe, smoke.glb, smoke.png |
+            Select-Object Name, Length | Format-Table -AutoSize
+      - name: Show sizes
+        shell: pwsh
+        run: |
+          Get-Item .\target\release\sculta.exe, .\target\release\sculta-mcp.exe |
+            ForEach-Object { "{0}: {1} bytes ({2} MB)" -f $_.Name, $_.Length, [math]::Round($_.Length/1MB,2) }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sculta-windows-x86_64
+          path: |
+            target/release/sculta.exe
+            target/release/sculta-mcp.exe
+          if-no-files-found: error
+          retention-days: 90
